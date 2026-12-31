@@ -1,0 +1,36 @@
+#!/bin/bash
+# Runs a GTK 3 program with this GTK, without installing anything:
+#   file-picker/try PROGRAM [ARGUMENTS]
+# The first time, and after a change of the checked out commit, it builds GTK
+# in file-picker/build (some minutes). Uncommitted changes are not built.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+build=$here/build source=$here/build/source
+
+library() {
+    rm -rf "${build:?}/source"
+    mkdir -p "$source" "$build/lib"
+    git -C "$here/.." archive HEAD | tar -x -C "$source"
+    local targets broadway=false wayland=false
+    targets=$(pkg-config --variable=targets gtk+-3.0)
+    [[ $targets != *broadway* ]] || broadway=true
+    [[ $targets != *wayland* ]] || wayland=true
+    meson setup "$source/build" "$source" --prefix=/usr --libdir="$(pkg-config --variable=libdir gtk+-3.0)" \
+        --sysconfdir=/etc --localstatedir=/var --buildtype=release -D broadway_backend=$broadway -D wayland_backend=$wayland \
+        -D introspection=false -D demos=false -D examples=false -D tests=false -D print_backends=file
+    meson compile -C "$source/build" gtk-3
+    cp -L "$source/build/gtk/libgtk-3.so.0" "$source/build/gdk/libgdk-3.so.0" "$build/lib/"
+}
+
+mkdir -p "$build"
+make -C "$here"
+commit=$(git -C "$here/.." rev-parse HEAD:gtk)
+if [ "$(cat "$build/built" 2>/dev/null)" != "$commit" ]; then
+    library
+    echo "$commit" > "$build/built"
+fi
+[ $# -gt 0 ] || { echo "Built. Now: file-picker/try PROGRAM"; exit 0; }
+
+export LD_LIBRARY_PATH=$build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export GTK_QT_FILE_DIALOG_PROGRAM=$build/program/gtk-wine-file-dialog GTK_QT_FILE_DIALOG=${GTK_QT_FILE_DIALOG-1}
+exec "$@"

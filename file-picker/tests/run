@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Tests the patched GTK libraries with a stand-in for gtk-wine-file-dialog.
+  tests/run 2|3 LIBRARY_FOLDER...    (needs Xvfb, gcc, the headers of that GTK)
+Every way of showing a file dialog in file-dialog.c, what it asks of the
+program, and what the application gets."""
+import os, re, subprocess, sys, tempfile, time
+from urllib.parse import unquote
+
+here = os.path.dirname(os.path.abspath(__file__))
+version, libraries = sys.argv[1], [os.path.abspath(p) for p in sys.argv[2:]]
+work = tempfile.mkdtemp(prefix='gtk-wine-file-dialog-')
+folder = work + '/files'
+os.makedirs(folder + '/sub dir')
+os.makedirs(work + '/.local/share')
+for name in ('a.txt', 'b.txt', 'pic.png'):
+    open(f'{folder}/{name}', 'w').close()
+program = work + '/file-dialog'
+flags = subprocess.check_output(['pkg-config', '--cflags', '--libs', f'gtk+-{version}.0'], text=True).split()
+subprocess.check_call(['gcc', '-std=gnu11', '-Wno-deprecated-declarations', '-o', program, here + '/file-dialog.c', *flags])
+
+read, write = os.pipe()
+server = subprocess.Popen(['Xvfb', '-displayfd', str(write), '-screen', '0', '1000x700x24', '-nolisten', 'tcp'],
+                          pass_fds=[write], stderr=subprocess.DEVNULL)
+display = ':' + os.read(read, 20).decode().strip()
+base = {'PATH': '/usr/bin:/bin', 'HOME': work, 'XDG_RUNTIME_DIR': work, 'LANG': 'C.UTF-8', 'DISPLAY': display, 'NO_AT_BRIDGE': '1',
+        'GSETTINGS_BACKEND': 'memory', 'GTK_QT_FILE_DIALOG_PROGRAM': here + '/stand-in', 'LD_LIBRARY_PATH': ':'.join(libraries),
+        'XDG_CONFIG_DIRS': work + '/etc', 'XDG_DATA_DIRS': '/usr/share'}
+F = 'file://' + folder
+failed = 0
+
+
+def case(name, answer, output, request=(), missing=(), env={}, test=None):
+    """OUTPUT: regular expressions for the lines; REQUEST: lines of the request."""
+    global failed
+    log = f'{work}/request'
+    open(log, 'w').close()
+    extra = {'GTK_QT_FILE_DIALOG': '1', 'REQUEST': log, 'ANSWER': answer, **env}
+    started = time.time()
+    try:
+        run = subprocess.run([program, test or name, folder], env={**base, **extra}, capture_output=True, text=True, timeout=15)
+        out, err = run.stdout.replace(folder, 'F').splitlines(), run.stderr
+        problem = '' if run.returncode == 0 else f'exit {run.returncode}'
+    except subprocess.TimeoutExpired as e:
+        out, err, problem = (e.stdout or b'').decode().splitlines(), (e.stderr or b'').decode(), 'it hangs'
+    asked = unquote(open(log).read()).replace(folder, 'F').splitlines()
+    if len(out) != len(output) or not all(re.fullmatch(p, line) for p, line in zip(output, out)):
+        problem = problem or 'other output'
+    for line in request:
+        if line not in asked:
+            problem = problem or f'not asked: {line}'
+    for line in missing:
+        if any(a.startswith(line) for a in asked):
+            problem = problem or f'asked: {line}'
+    # GTK 2 has always said the last ones since GLib 2.76.
+    known = ('using GTK', 'theme engine', 'GFileInfo created without', 'gfileinfo.c')
+    errors = [l for l in err.splitlines() if ('CRITICAL' in l or 'WARNING' in l) and not any(k in l for k in known)]
+    if errors:
+        problem = problem or 'messages'
+    print(f"{'ok  ' if not problem else 'FAIL'} {name} ({time.time() - started:.1f} s) {problem}")
+    if problem:
+        failed += 1
+        print('  output: ' + '\n          '.join(out), '\n  request: ' + '; '.join(asked), '\n  errors: ' + '\n          '.join(err.splitlines()[:6]))
+
+
+one = f'file={F}/a.txt|folder={F}|filter=0|accept'
+V, X = r'visible=\d', r'grab=\d'
+try:
+    case('open', one, [r'run response=-3 file=F/a.txt folder=F filter=Text files \(\*.txt\) visible=0 grab=0'],
+         ['mode=open', 'title=Open it', 'name=file-dialog', 'class=File-dialog', 'modal=1', 'folder=file://F', 'filter=Text files (*.txt)',
+          'glob=*.[tT][xX][tT]', 'filter=Images', 'mime=image/png', 'glob=*.xyz', 'selected-filter=1', 'shortcut=file:///usr/share'],
+         ['multiple', 'scheme', 'accept', 'confirm'])
+    case('cancel', 'cancel', [r'run response=-6 .*visible=0 grab=0'], test='open')
+    case('many', f'file={F}/a.txt|file={F}/b.txt|accept', [r'run response=-3 file=F/a.txt file=F/b.txt folder=F filter=Images .*'], ['multiple=1'])
+    case('remote', one, [r'run response=-3 .*'], ['scheme=file'])
+    case('save', f'file={F}/x%2520y.txt|accept',
+         [r'run response=-3 file=F/x y.txt folder=F .*', r'renamed response=-3 file=F/other.txt folder=F .*'],
+         ['mode=save', 'file-name=Größe 100%.txt', 'confirm=1', 'folder=file://F'])
+    case('save-as', f'file={F}/b.txt|accept', [r'run response=-3 file=F/b.txt folder=F .*'], ['file-name=a.txt', 'folder=file://F'])
+    case('folder', f'file={F}/sub%2520dir|folder={F}/sub%2520dir|accept', [r'run response=-3 file=F/sub dir .*', 'exists=1'], ['mode=folder'])
+    case('create-folder', f'file={F}/new|accept', [r'run response=-3 file=F/new folder=F .*', 'exists=1'], ['mode=create-folder'])
+    case('signal', one, [r'shown visible=1 mapped=0 grab=0', r'signal response=-3 file=F/a.txt folder=F .*'], missing=['modal'])
+    case('present', one, [r'signal response=-3 file=F/a.txt .*'], ['raise'], env={'DELAY': '0.8'})
+    case('again', f'{one}&file={F}/b.txt|accept', [r'run response=-3 file=F/a.txt .*', r'run response=-3 file=F/b.txt .*'], ['select=file://F/a.txt'])
+    case('hide', 'wait', [r'run response=-1 grab=0'], ['end'])
+    case('destroy', 'wait', [r'run response=-1 grab=0'], ['end'])
+    case('confirm', f'file={F}/a.txt|accept&file={F}/b.txt|accept', ['confirm F/a.txt', 'confirm F/b.txt', r'run response=-3 file=F/b.txt .*'])
+    case('extra', f'file={F}/a.txt|accept', ['options "Save it"', r'run response=-3 file=F/renamed.png folder=F .*', 'back=1 active=1'])
+    case('extra-skip', f'file={F}/a.txt|accept', [r'run response=-3 file=F/a.txt .*', 'back=1 active=0'], test='extra',
+         env={'GTK_QT_FILE_DIALOG_EXTRAS': 'skip'})
+    case('button', one, [r'button response=0 file=F/a.txt folder=F .*'], ['title=Pick one'])
+    gtk = ["GTK's dialog", 'run response=-6']
+    case('custom-button', one, gtk, missing=['mode'])
+    case('packed', one, gtk, missing=['mode'])
+    case('dies', 'die', gtk, ['mode=open'], test='gtk')
+    case('no program', one, gtk, missing=['mode'], test='gtk', env={'GTK_QT_FILE_DIALOG_PROGRAM': 'not-there'})
+    case('off', one, gtk, missing=['mode'], test='gtk', env={'GTK_QT_FILE_DIALOG': '0', 'XDG_CURRENT_DESKTOP': 'KDE'})
+    for desktop in ('KDE', 'GNOME', ''):
+        case(f'desktop "{desktop}"', one, [r'run response=-3'], test='gtk', env={'GTK_QT_FILE_DIALOG': '', 'XDG_CURRENT_DESKTOP': desktop})
+    if version == '3':
+        case('native', one, [r'native response=-3 file=F/a.txt folder=F .*'], ['title=Native', 'accept=_Take it', 'modal=1'])
+        case('choices', one, ['options "Native"', r'native response=-3 file=F/a.txt folder=F .*', 'choice true'])
+finally:
+    server.terminate()
+print('All passed' if not failed else f'{failed} failed')
+sys.exit(failed != 0)

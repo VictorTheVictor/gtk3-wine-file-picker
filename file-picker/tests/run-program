@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Tests gtk-wine-file-dialog with a script in place of Wine:
+  tests/run-program [FOLDER_WITH_THE_PROGRAM]
+What the application asks for, what file-dialog.exe is told, and what the
+application is answered."""
+import os, socket, subprocess, sys, tempfile
+from urllib.parse import quote, unquote
+
+here = os.path.dirname(os.path.abspath(__file__))
+program = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else here + '/../build/program') + '/gtk-wine-file-dialog'
+work = os.path.realpath(tempfile.mkdtemp(prefix='gtk-wine-file-dialog-'))
+os.makedirs(work + '/prefix')
+os.makedirs(work + '/files/sub')
+os.symlink(work + '/files', work + '/link')
+os.makedirs(work + '/share/mime')
+for name, text in (('globs2', '50:text/plain:*.txt\n50:text/x-csrc:*.c\n50:image/png:*.png\n50:image/jpeg:*.jpg\n'),
+                   ('subclasses', 'text/x-csrc text/plain\n'), ('aliases', 'image/x-png image/png\n')):
+    with open(f'{work}/share/mime/{name}', 'w') as f:
+        f.write(text)
+fake = work + '/wine'
+with open(fake, 'w') as f:
+    f.write(f'''#!{sys.executable}
+import os, sys
+log = open({work!r} + '/told', 'w')
+log.write(os.path.basename(sys.argv[1]) + '\\n')
+for line in iter(sys.stdin.readline, ''):
+    log.write(line)
+    log.flush()
+    if line == 'show\\n':
+        if os.environ['ANSWER'] == 'wait':
+            continue
+        sys.stdout.write(os.environ['ANSWER'].replace('|', '\\n') + '\\n' if os.environ['ANSWER'] else '')
+        sys.exit()
+log.write('end\\n')
+''')
+os.chmod(fake, 0o755)
+failed = 0
+
+
+def case(name, request, answer, told, answered, missing=(), arch='win64', env={}):
+    global failed
+    with open(work + '/prefix/system.reg', 'w') as f:
+        f.write(f'WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch={arch}\n')
+    if os.path.exists(work + '/told'):
+        os.remove(work + '/told')
+    ours, theirs = socket.socketpair()
+    ours.settimeout(10)
+    run = subprocess.Popen([program], stdin=theirs, stderr=subprocess.PIPE,
+                           env={'PATH': '/usr/bin:/bin', 'HOME': work, 'WINE': fake, 'WINEPREFIX': work + '/prefix', 'ANSWER': answer,
+                                'XDG_DATA_HOME': work + '/none', 'XDG_DATA_DIRS': work + '/share', **env})
+    theirs.close()
+    got = b''
+    try:
+        ours.sendall(''.join(line + '\n' for line in request + ['show']).encode())
+        if answer == 'wait':
+            ours.sendall(b'raise\n')
+            ours.shutdown(socket.SHUT_WR)
+        while more := ours.recv(4096):
+            got += more
+    except OSError:
+        pass # it ended before the request did
+    ours.close()
+    errors = run.communicate(timeout=10)[1].decode()
+    if answer == 'wait':
+        subprocess.run(['sleep', '0.3'])
+    lines = got.decode().split()
+    said = unquote(open(work + '/told').read()).splitlines() if os.path.exists(work + '/told') else []
+    wrong = [f'not told: {line}' for line in told if line not in said]
+    wrong += [f'told: {line}' for line in said for start in missing if line.startswith(start)]
+    if lines != answered:
+        wrong.append(f'answered {lines}, not {answered}')
+    if errors:
+        wrong.append(errors)
+    print(('FAIL ' if wrong else 'ok   ') + name)
+    for line in wrong:
+        print('  ' + line)
+    failed += bool(wrong)
+
+
+F = 'file://' + work + '/files'
+case('open', ['mode=open', 'title=Gr%C3%B6%C3%9Fe', 'name=app', f'folder={F}/sub', f'shortcut={F}', 'accept=_Take %26 a__b', 'parent=x11:1a'],
+     f'file={work}/files/{quote("ä b.txt")}|filter=1|accept',
+     ['file-dialog.exe', 'mode=open', 'title=Größe', 'app=app', f'folder={work}/files/sub', f'place={work}/files', 'accept=&Take && a_b', 'parent=1a'],
+     [f'file={F}/%25C3%25A4%2520b.txt', f'folder={F}', 'filter=1', 'accept'])
+case('several files', ['mode=open', 'multiple=1'], f'file={work}/files/a|file={work}/files/b|accept', ['multiple=1'],
+     [f'file={F}/a', f'folder={F}', f'file={F}/b', 'accept'])
+case('through a link', ['mode=save'], f'file={work}/link/new|accept', [], [f'file={F}/new', f'folder={F}', 'accept'])
+case('patterns', ['mode=open', 'filter=Pictures', 'glob=*.[jJ][pP][gG]', 'glob=*', 'glob=a;b'], 'cancel',
+     ['filter=Pictures', 'glob=*.jpg', 'glob=*.*', 'glob=a?b'], ['cancel'])
+case('MIME types', ['mode=open', 'filter=Text', 'mime=text/plain'], 'cancel', ['glob=*.txt', 'glob=*.c'], ['cancel'], ['glob=*.png'])
+case('MIME family', ['mode=open', 'filter=Images', 'mime=image/*'], 'cancel', ['glob=*.png', 'glob=*.jpg'], ['cancel'], ['glob=*.txt'])
+case('MIME alias', ['mode=open', 'filter=PNG', 'mime=image/x-png'], 'cancel', ['glob=*.png'], ['cancel'], ['glob=*.jpg'])
+case('raise, then no longer wanted', ['mode=open'], 'wait', ['raise', 'end'], [])
+case('no dialog', ['mode=open'], '', [], [])
+case('Wayland window', ['mode=open', 'parent=wayland:abc'], 'cancel', [], ['cancel'], ['parent'])
+if os.path.exists(os.path.dirname(program) + '/file-dialog32.exe'):
+    case('32-bit prefix', ['mode=open'], 'cancel', ['file-dialog32.exe'], ['cancel'], arch='win32')
+    case('32-bit dialog', ['mode=open'], 'cancel', ['file-dialog32.exe'], ['cancel'], env={'GTK_WINE_FILE_DIALOG_BITS': '32'})
+case('no prefix', ['mode=open'], 'cancel', [], [], ['mode'], env={'WINEPREFIX': work + '/none'})
+case('no Wine', ['mode=open'], 'cancel', [], [], ['mode'], env={'WINE': work + '/none'})
+print(f'{failed} failed' if failed else 'All passed')
+sys.exit(failed != 0)
