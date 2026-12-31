@@ -25,6 +25,7 @@
 #include "gtkmodules.h"
 #include "gtkmodulesprivate.h"
 #include "gtksettingsprivate.h"
+#include "gtkthemeengine.h"
 #include "gtkintl.h"
 #include "gtkwidget.h"
 #include "gtkprivate.h"
@@ -2001,6 +2002,7 @@ gtk_settings_create_for_display (GdkDisplay *display)
   settings_update_resolution (settings);
   settings_update_font_options (settings);
   settings_update_font_values (settings);
+  _gtk_theme_engine_settings (settings);
 
   return settings;
 }
@@ -3307,6 +3309,16 @@ get_theme_name (GtkSettings  *settings,
   *theme_name = g_strdup (DEFAULT_THEME_NAME);
 }
 
+/* An engine may well use style properties that are deprecated but still work. */
+static void
+engine_css_error (GtkCssProvider *provider,
+                  GtkCssSection  *section,
+                  const GError   *error)
+{
+  if (!g_error_matches (error, GTK_CSS_PROVIDER_ERROR, GTK_CSS_PROVIDER_ERROR_DEPRECATED))
+    g_warning ("Theme engine's CSS, line %u: %s", gtk_css_section_get_start_line (section) + 1, error->message);
+}
+
 static void
 settings_update_theme (GtkSettings *settings)
 {
@@ -3315,6 +3327,16 @@ settings_update_theme (GtkSettings *settings)
   gchar *theme_variant;
   const gchar *theme_dir;
   gchar *path;
+
+  path = _gtk_theme_engine_css ();
+  if (path)
+    {
+      if (!g_signal_handler_find (priv->theme_provider, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, engine_css_error, NULL))
+        g_signal_connect (priv->theme_provider, "parsing-error", G_CALLBACK (engine_css_error), NULL);
+      gtk_css_provider_load_from_data (priv->theme_provider, path, -1, NULL);
+      g_free (path);
+      return;
+    }
 
   get_theme_name (settings, &theme_name, &theme_variant);
 

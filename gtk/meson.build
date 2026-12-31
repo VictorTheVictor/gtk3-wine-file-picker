@@ -296,6 +296,7 @@ gtk_sources = files(
   'gtkrecentfilter.c',
   'gtkrecentmanager.c',
   'gtkrender.c',
+  'gtkthemeengine.c',
   'gtkrenderbackground.c',
   'gtkrenderborder.c',
   'gtkrendericon.c',

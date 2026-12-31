@@ -18,6 +18,7 @@
 #include "config.h"
 
 #include "gtkrender.h"
+#include "gtkthemeengine.h"
 #include "gtkrenderprivate.h"
 
 #include <math.h>
@@ -94,6 +95,10 @@ gtk_render_check (GtkStyleContext *context,
   if (width <= 0 || height <= 0)
     return;
 
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_CHECK, cr,
+                              x, y, width, height, 0, 0, 0))
+    return;
+
   gtk_do_render_check (context, cr, x, y, width, height);
 }
 
@@ -150,6 +155,10 @@ gtk_render_option (GtkStyleContext *context,
   g_return_if_fail (cr != NULL);
 
   if (width <= 0 || height <= 0)
+    return;
+
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_OPTION, cr,
+                              x, y, width, height, 0, 0, 0))
     return;
 
   gtk_do_render_option (context, cr, x, y, width, height);
@@ -222,6 +231,10 @@ gtk_render_arrow (GtkStyleContext *context,
   if (size <= 0)
     return;
 
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_ARROW, cr,
+                              x, y, size, size, angle, 0, 0))
+    return;
+
   gtk_do_render_arrow (context, cr, angle, x, y, size);
 }
 
@@ -255,6 +268,10 @@ gtk_render_background (GtkStyleContext *context,
   g_return_if_fail (cr != NULL);
 
   if (width <= 0 || height <= 0)
+    return;
+
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_BACKGROUND, cr,
+                              x, y, width, height, 0, 0, 0))
     return;
 
   gtk_css_style_render_background (gtk_style_context_lookup_style (context),
@@ -325,6 +342,10 @@ gtk_render_frame (GtkStyleContext *context,
   g_return_if_fail (cr != NULL);
 
   if (width <= 0 || height <= 0)
+    return;
+
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_FRAME, cr,
+                              x, y, width, height, 0, 0, 0))
     return;
 
   gtk_css_style_render_border (gtk_style_context_lookup_style (context),
@@ -405,6 +426,10 @@ gtk_render_expander (GtkStyleContext *context,
   if (width <= 0 || height <= 0)
     return;
 
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_EXPANDER, cr,
+                              x, y, width, height, 0, 0, 0))
+    return;
+
   gtk_do_render_expander (context, cr, x, y, width, height);
 }
 
@@ -437,6 +462,10 @@ gtk_render_focus (GtkStyleContext *context,
   g_return_if_fail (cr != NULL);
 
   if (width <= 0 || height <= 0)
+    return;
+
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_FOCUS, cr,
+                              x, y, width, height, 0, 0, 0))
     return;
 
   gtk_css_style_render_outline (gtk_style_context_lookup_style (context),
@@ -630,6 +659,10 @@ gtk_render_slider (GtkStyleContext *context,
   g_return_if_fail (cr != NULL);
 
   if (width <= 0 || height <= 0)
+    return;
+
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_SLIDER, cr,
+                              x, y, width, height, 0, orientation, 0))
     return;
 
   gtk_do_render_slider (context, cr, x, y, width, height, orientation);
@@ -871,6 +904,10 @@ gtk_render_extension (GtkStyleContext *context,
   if (width <= 0 || height <= 0)
     return;
 
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_EXTENSION, cr,
+                              x, y, width, height, 0, 0, gap_side))
+    return;
+
   gtk_css_style_render_extension (gtk_style_context_lookup_style (context),
                                   cr,
                                   x, y, width, height,
@@ -959,6 +996,10 @@ gtk_render_handle (GtkStyleContext *context,
   if (width <= 0 || height <= 0)
     return;
 
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_HANDLE, cr,
+                              x, y, width, height, 0, 0, 0))
+    return;
+
   gtk_do_render_handle (context, cr, x, y, width, height);
 }
 
@@ -989,6 +1030,10 @@ gtk_render_activity (GtkStyleContext *context,
   g_return_if_fail (cr != NULL);
 
   if (width <= 0 || height <= 0)
+    return;
+
+  if (_gtk_theme_engine_draw (gtk_style_context_get_node (context), GTK_THEME_PART_ACTIVITY, cr,
+                              x, y, width, height, 0, 0, 0))
     return;
 
   gtk_css_style_render_icon (gtk_style_context_lookup_style (context), cr, x, y, width, height, GTK_CSS_IMAGE_BUILTIN_SPINNER);

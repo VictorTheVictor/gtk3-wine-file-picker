@@ -118,6 +118,7 @@
 #include "gtkdebug.h"
 #include "gtkdndprivate.h"
 #include "gtkmain.h"
+#include "gtkthemeengine.h"
 #include "gtkmenu.h"
 #include "gtkmodules.h"
 #include "gtkmodulesprivate.h"
@@ -727,6 +728,8 @@ do_post_parse_initialization (int    *argc,
 
   if (gtk_initialized)
     return;
+
+  _gtk_theme_engine_load ();
 
   gettext_initialization ();
 

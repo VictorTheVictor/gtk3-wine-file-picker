@@ -90,6 +90,13 @@ Not covered:
 - Previews that an application draws in the dialog.
 - Applications that bring their own GTK (Flatpak, Snap, AppImage).
 
+## Theme engines
+
+GTK 3 has only CSS themes since 3.14. The branch `theme-engine` lets a module draw instead: with
+`GTK3_THEME_ENGINE=FILE.so`, that module supplies the theme's CSS (sizes, colors, fonts) and is offered each
+box before GTK draws it. The interface is described in [gtk/gtkthemeengine.h](../gtk/gtkthemeengine.h). Without
+that variable, GTK draws as ever. No module is included here.
+
 ## Tests
 
 ```

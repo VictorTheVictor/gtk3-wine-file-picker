@@ -25,6 +25,7 @@
 #include "config.h"
 
 #include "gtkwindow.h"
+#include "gtkthemeengine.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -4259,7 +4260,10 @@ gtk_window_set_titlebar (GtkWindow *window,
 
   priv->use_client_shadow = gtk_window_supports_client_shadow (window);
 
-  gtk_window_enable_csd (window);
+  if (_gtk_theme_engine_frames (gtk_widget_get_display (widget)))
+    priv->use_client_shadow = FALSE;
+  else
+    gtk_window_enable_csd (window);
   priv->title_box = titlebar;
   gtk_widget_set_parent (priv->title_box, widget);
   if (GTK_IS_HEADER_BAR (titlebar))
@@ -4307,7 +4311,8 @@ _gtk_window_titlebar_shows_app_menu (GtkWindow *window)
 {
   GtkWindowPrivate *priv = window->priv;
 
-  if (GTK_IS_HEADER_BAR (priv->title_box))
+  if (GTK_IS_HEADER_BAR (priv->title_box) &&
+      !_gtk_theme_engine_frames (gtk_widget_get_display (GTK_WIDGET (window))))
     return _gtk_header_bar_shows_app_menu (GTK_HEADER_BAR (priv->title_box));
 
   return FALSE;
@@ -6131,6 +6136,9 @@ gtk_window_should_use_csd (GtkWindow *window)
   GtkWindowPrivate *priv = window->priv;
   const gchar *csd_env;
 
+  if (_gtk_theme_engine_frames (gtk_widget_get_display (GTK_WIDGET (window))))
+    return FALSE;
+
   if (priv->csd_requested)
     return TRUE;
 
@@ -6203,6 +6211,8 @@ gtk_window_show (GtkWidget *widget)
       GTK_WIDGET_CLASS (gtk_window_parent_class)->show (widget);
       return;
     }
+
+  _gtk_theme_engine_show (widget);
 
   _gtk_widget_set_visible_flag (widget, TRUE);
 
@@ -8334,6 +8344,9 @@ get_active_region_type (GtkWindow *window, GdkEventAny *event, gint x, gint y)
       if (event->window == priv->border_window[i])
         return i;
     }
+
+  if (_gtk_theme_engine_frames (gtk_widget_get_display (GTK_WIDGET (window))))
+    return GTK_WINDOW_REGION_CONTENT;
 
   if (priv->title_box != NULL &&
       gtk_widget_get_visible (priv->title_box) &&

@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include "gtkheaderbar.h"
+#include "gtkthemeengine.h"
 #include "gtkheaderbarprivate.h"
 #include "gtkintl.h"
 #include "gtkprivate.h"
@@ -299,6 +300,14 @@ _gtk_header_bar_update_window_buttons (GtkHeaderBar *bar)
     }
 
   priv->titlebar_icon = NULL;
+
+  /* The window manager's frame has the title and the buttons. */
+  if (_gtk_theme_engine_frames (gtk_widget_get_display (widget)))
+    {
+      if (priv->label_box && gtk_widget_get_parent (widget) == toplevel)
+        gtk_widget_hide (priv->label_box);
+      return;
+    }
 
   if (!priv->shows_wm_decorations)
     return;

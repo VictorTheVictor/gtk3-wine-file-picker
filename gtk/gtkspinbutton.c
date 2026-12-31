@@ -28,6 +28,7 @@
 #include "config.h"
 
 #include "gtkspinbutton.h"
+#include "gtkthemeengine.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -846,6 +847,15 @@ gtk_spin_button_init (GtkSpinButton *spin_button)
                                 -1, priv->up_button,
                                 FALSE, GTK_ALIGN_FILL);
 
+  /* An engine draws the arrows; their size is the CSS's alone. */
+  if (_gtk_theme_engine_active ())
+    {
+      /* also for an application's own kind, whose node has another name */
+      gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (spin_button)), GTK_STYLE_CLASS_SPINBUTTON);
+      _gtk_icon_helper_set_pixel_size (GTK_ICON_HELPER (priv->up_button), 1);
+      _gtk_icon_helper_set_pixel_size (GTK_ICON_HELPER (priv->down_button), 1);
+    }
+
   gtk_spin_button_set_adjustment (spin_button, NULL);
 
   update_node_ordering (spin_button);
@@ -1239,6 +1249,24 @@ gtk_spin_button_size_allocate (GtkWidget     *widget,
                            allocation,
                            gtk_widget_get_allocated_baseline (widget),
                            &clip);
+
+  /* Up over down, in the room that both have side by side */
+  if (_gtk_theme_engine_active () && priv->orientation == GTK_ORIENTATION_HORIZONTAL)
+    {
+      GtkAllocation up, down, both, unused;
+
+      gtk_css_gadget_get_margin_box (priv->up_button, &up);
+      gtk_css_gadget_get_margin_box (priv->down_button, &down);
+      gdk_rectangle_union (&up, &down, &both);
+      both.x += allocation->x;
+      both.y += allocation->y;
+      up = down = both;
+      up.height = both.height / 2;
+      down.height = both.height - up.height;
+      down.y += up.height;
+      gtk_css_gadget_allocate (priv->up_button, &up, -1, &unused);
+      gtk_css_gadget_allocate (priv->down_button, &down, -1, &unused);
+    }
 
   gtk_widget_set_clip (widget, &clip);
 

@@ -825,7 +825,10 @@ gtk_css_node_reposition (GtkCssNode *node,
                                  | GTK_CSS_CHANGE_ANY_SIBLING
                                  | GTK_CSS_CHANGE_NTH_CHILD
                                  | (node->previous_sibling ? 0 : GTK_CSS_CHANGE_FIRST_CHILD)
-                                 | (node->next_sibling ? 0 : GTK_CSS_CHANGE_LAST_CHILD));
+                                 | (node->next_sibling ? 0 : GTK_CSS_CHANGE_LAST_CHILD)
+                                 /* What is inherited, also where no rule asks for the parent: without this,
+                                  * a widget keeps the text color it had before (white, with no parent). */
+                                 | (old_parent != new_parent ? GTK_CSS_CHANGE_PARENT_STYLE : 0));
 
   g_object_unref (node);
 }

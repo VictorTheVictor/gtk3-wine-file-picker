@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include "gtkcssgadgetprivate.h"
+#include "gtkthemeengine.h"
 
 #include <math.h>
 
@@ -832,6 +833,7 @@ gtk_css_gadget_draw (GtkCssGadget *gadget,
   int x, y, width, height;
   int contents_x, contents_y, contents_width, contents_height;
   GtkAllocation margin_box;
+  int drew;
 
   if (!gtk_css_gadget_get_visible (gadget))
     return;
@@ -860,34 +862,50 @@ gtk_css_gadget_draw (GtkCssGadget *gadget,
   get_box_border (style, &border);
   get_box_padding (style, &padding);
 
-  gtk_css_style_render_background (style,
+  drew = _gtk_theme_engine_draw (priv->node, GTK_THEME_PART_BOX, cr,
+                                 x + margin.left,
+                                 y + margin.top,
+                                 width - margin.left - margin.right,
+                                 height - margin.top - margin.bottom,
+                                 0, 0, 0);
+
+  if (!(drew & GTK_THEME_DREW_BOX))
+    {
+      gtk_css_style_render_background (style,
+                                       cr,
+                                       x + margin.left,
+                                       y + margin.top,
+                                       width - margin.left - margin.right,
+                                       height - margin.top - margin.bottom,
+                                       gtk_css_node_get_junction_sides (priv->node));
+      gtk_css_style_render_border (style,
                                    cr,
                                    x + margin.left,
                                    y + margin.top,
                                    width - margin.left - margin.right,
                                    height - margin.top - margin.bottom,
+                                   0,
                                    gtk_css_node_get_junction_sides (priv->node));
-  gtk_css_style_render_border (style,
-                               cr,
-                               x + margin.left,
-                               y + margin.top,
-                               width - margin.left - margin.right,
-                               height - margin.top - margin.bottom,
-                               0,
-                               gtk_css_node_get_junction_sides (priv->node));
+    }
 
   contents_x = x + margin.left + border.left + padding.left;
   contents_y = y + margin.top + border.top + padding.top;
   contents_width = width - margin.left - margin.right - border.left - border.right - padding.left - padding.right;
   contents_height = height - margin.top - margin.bottom - border.top - border.bottom - padding.top - padding.bottom;
 
-  if (contents_width > 0 && contents_height > 0)
+  if (contents_width > 0 && contents_height > 0 && !(drew & GTK_THEME_DREW_CONTENT))
     draw_focus = GTK_CSS_GADGET_GET_CLASS (gadget)->draw (gadget,
                                                           cr,
                                                           contents_x, contents_y,
                                                           contents_width, contents_height);
 
-  if (draw_focus)
+  if (draw_focus &&
+      !_gtk_theme_engine_draw (priv->node, GTK_THEME_PART_OUTLINE, cr,
+                               x + margin.left,
+                               y + margin.top,
+                               width - margin.left - margin.right,
+                               height - margin.top - margin.bottom,
+                               0, 0, 0))
     gtk_css_style_render_outline (style,
                                   cr,
                                   x + margin.left,
