@@ -15,8 +15,9 @@
  * License along with this library. If not, see <http://www.gnu.org/licenses/>.
  */
 
-/* On a desktop made with Qt, showing a GtkFileChooserDialog starts the program
- * gtk-qt-file-dialog, which shows Qt's file dialog (and so the desktop's own).
+/* Showing a GtkFileChooserDialog starts the program gtk-wine-file-dialog, which
+ * shows Windows' file dialog as Wine has it. GTK_QT_FILE_DIALOG=0 prevents that;
+ * the names here are those of the same change for Qt's dialog.
  * The GTK dialog counts as visible meanwhile, but its window is not mapped; the answer
  * becomes its response and what its GtkFileChooser functions return. Without
  * that program, or if the dialog has parts that only GTK can show, GTK's
@@ -64,7 +65,7 @@
 
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 
-#define HELPER "gtk-qt-file-dialog"
+#define HELPER "gtk-wine-file-dialog"
 
 typedef struct _Picker Picker;
 
@@ -396,91 +397,6 @@ _gtk_qt_file_dialog_is_responding (GtkFileChooserDialog *dialog)
 
 /* ---- Whether to use it ---- */
 
-/* What DESKTOP's portal settings say about file dialogs: 1 Qt, 0 another
- * toolkit, -1 nothing (portals.conf(5)). */
-static gint
-portal_choice (const gchar *folder,
-               const gchar *desktop)
-{
-  static const gchar *const qt[] = { "kde", "lxqt", "dde", "ukui", "lomiri" };
-  gchar *name = desktop ? g_strconcat (desktop, "-portals.conf", NULL) : g_strdup ("portals.conf");
-  gchar *path = g_build_filename (folder, "xdg-desktop-portal", name, NULL);
-  GKeyFile *file = g_key_file_new ();
-  gint choice = -1;
-
-  if (g_key_file_load_from_file (file, path, G_KEY_FILE_NONE, NULL))
-    {
-      gchar **values = g_key_file_get_string_list (file, "preferred", "org.freedesktop.impl.portal.FileChooser", NULL, NULL);
-
-      if (!values)
-        values = g_key_file_get_string_list (file, "preferred", "default", NULL, NULL);
-      if (values && values[0] && strcmp (values[0], "*") != 0)
-        {
-          guint i;
-
-          choice = 0;
-          for (i = 0; i < G_N_ELEMENTS (qt); i++)
-            if (strcmp (values[0], qt[i]) == 0)
-              choice = 1;
-        }
-      g_strfreev (values);
-    }
-  g_key_file_free (file);
-  g_free (path);
-  g_free (name);
-  return choice;
-}
-
-static gboolean
-is_qt_desktop (void)
-{
-  static const gchar *const known[] = { "kde", "lxqt", "dde", "deepin", "ukui", "lomiri", "cutefish", "liri", "lumina", "trinity", "tde" };
-  static const gchar *const other_themes[] = { "gtk2", "gtk3", "gnome", "qgnomeplatform" };
-  const gchar *theme = g_getenv ("QT_QPA_PLATFORMTHEME"), *current = g_getenv ("XDG_CURRENT_DESKTOP");
-  const gchar *const *config = g_get_system_config_dirs (), *const *data = g_get_system_data_dirs ();
-  gchar **desktops;
-  gint choice = -1, i, k;
-
-  /* Qt's own dialogs are GTK's then. */
-  for (i = 0; theme && i < (gint) G_N_ELEMENTS (other_themes); i++)
-    if (g_ascii_strcasecmp (theme, other_themes[i]) == 0)
-      return FALSE;
-
-  if (!current || !*current)
-    current = g_getenv ("KDE_FULL_SESSION") ? "KDE" : "";
-  desktops = g_strsplit (current, ":", -1);
-  for (i = 0; desktops[i]; i++)
-    {
-      gchar *lower = g_ascii_strdown (desktops[i], -1);
-
-      g_free (desktops[i]);
-      desktops[i] = lower;
-    }
-
-  /* A choice of the user's or the desktop's, in the order of portals.conf(5) */
-  for (i = 0; choice < 0 && desktops[i]; i++)
-    choice = portal_choice (g_get_user_config_dir (), desktops[i]);
-  if (choice < 0)
-    choice = portal_choice (g_get_user_config_dir (), NULL);
-  for (k = 0; choice < 0 && config[k]; k++)
-    {
-      for (i = 0; choice < 0 && desktops[i]; i++)
-        choice = portal_choice (config[k], desktops[i]);
-      if (choice < 0)
-        choice = portal_choice (config[k], NULL);
-    }
-  for (k = 0; choice < 0 && data[k]; k++)
-    for (i = 0; choice < 0 && desktops[i]; i++)
-      choice = portal_choice (data[k], desktops[i]);
-
-  for (i = 0; choice < 0 && desktops[i]; i++)
-    for (k = 0; k < (gint) G_N_ELEMENTS (known); k++)
-      if (strcmp (desktops[i], known[k]) == 0)
-        choice = 1;
-  g_strfreev (desktops);
-  return choice == 1;
-}
-
 static gboolean broken;  /* The program ended without an answer. */
 
 static const gchar *
@@ -494,7 +410,7 @@ helper (void)
       const gchar *wanted = g_getenv ("GTK_QT_FILE_DIALOG");
 
       looked = TRUE;
-      if (wanted && *wanted ? strcmp (wanted, "0") != 0 : is_qt_desktop ())
+      if (g_strcmp0 (wanted, "0") != 0)
         {
           const gchar *chosen = g_getenv ("GTK_QT_FILE_DIALOG_PROGRAM");
 
